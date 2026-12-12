@@ -1,0 +1,72 @@
+name: ig-subtitle-selftest
+# 不靠 Instagram 的端對端檢查：合成一段英文語音影片，跑完 辨識 → 翻譯 → 燒字幕。
+# 順便把 Whisper 模型放進快取，之後正式執行不必重新下載。
+
+on:
+  push:
+    branches: [main]
+    paths: ["ig-subtitle/pipeline/**", "ig-subtitle/requirements.txt", ".github/workflows/ig-subtitle-selftest.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  WHISPER_MODEL: ${{ vars.WHISPER_MODEL || 'large-v3-turbo' }}
+  TARGET_LANG: ko
+  JOB_ID: selftest
+
+defaults:
+  run:
+    working-directory: ig-subtitle
+
+jobs:
+  selftest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ig-subtitle/requirements.txt
+      - name: setup
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-noto-cjk espeak-ng
+          pip install -q -r requirements.txt
+      - name: model cache
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/huggingface
+          key: whisper-${{ env.WHISPER_MODEL }}
+      - name: unit tests
+        run: python -m unittest discover -s tests -v
+      - name: make sample video
+        run: |
+          mkdir -p work
+          espeak-ng -v en-us -s 135 -w work/speech.wav \
+            "Hello everyone. Today I want to show you my favorite coffee shop. The latte here is really good, and it is not expensive. See you in the next video."
+          ffmpeg -loglevel error -f lavfi -i "testsrc2=s=720x1280:r=30" -i work/speech.wav \
+            -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac -shortest work/source.mp4
+      - run: python -m pipeline transcribe
+      - run: python -m pipeline translate
+      - run: python -m pipeline render
+      - name: check result
+        run: |
+          python -m pipeline finish
+          cat work/subtitles.original.srt work/subtitles.ko.srt
+          python - <<'PY'
+          import json, re
+          meta = json.load(open("out/meta.json", encoding="utf-8"))
+          assert meta["status"] == "ok", meta
+          assert meta["source_language"] == "en", meta
+          srt = open("out/subtitles.ko.srt", encoding="utf-8").read()
+          assert re.search(r"[가-힣]", srt), "譯文裡沒有韓文"
+          PY
+      - uses: actions/upload-artifact@v6
+        with:
+          name: selftest-output
+          path: ig-subtitle/out/
+          retention-days: 3
