@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import os
+import subprocess
 
 from .common import WORK, UserError, text_width, write_json
 
 MAX_WIDTH = 56  # 一句原文字幕的寬度上限（全形字算 2）
 MAX_SECONDS = 6.5
 MIN_SECONDS = 1.0
+SAMPLE_RATE = 16000
 BREAK_CHARS = "。！？!?…，,、；;：:"
 
 # Whisper 對中文會隨機輸出簡體或繁體，用提示詞把它拉到繁體
@@ -51,19 +53,27 @@ def build_cues(segments: list[dict]) -> list[dict]:
     return cues
 
 
+def load_audio(path):
+    """用 ffmpeg 解出 16 kHz 單聲道音訊。沒有音軌時回傳空陣列。"""
+    import numpy as np
+
+    proc = subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", str(path), "-vn", "-ac", "1", "-ar", str(SAMPLE_RATE), "-f", "f32le", "-"],
+        capture_output=True,
+    )
+    if proc.returncode != 0 and not proc.stdout:
+        print(proc.stderr.decode("utf-8", "replace")[-500:])
+    return np.frombuffer(proc.stdout, dtype=np.float32)
+
+
 def main() -> None:
     from faster_whisper import WhisperModel
-    from faster_whisper.audio import decode_audio
 
-    src = WORK / "source.mp4"
     model_name = os.environ.get("WHISPER_MODEL") or "large-v3-turbo"
     language = os.environ.get("SOURCE_LANG", "auto").strip() or "auto"
 
-    try:
-        audio = decode_audio(str(src), sampling_rate=16000)
-    except Exception as e:
-        raise UserError("這支影片沒有音軌，無法產生字幕。") from e
-    if len(audio) < 16000 * 0.5:
+    audio = load_audio(WORK / "source.mp4")
+    if len(audio) < SAMPLE_RATE * 0.5:
         raise UserError("這支影片沒有音軌或聲音太短，無法產生字幕。")
 
     model = WhisperModel(model_name, device="cpu", compute_type="int8")
