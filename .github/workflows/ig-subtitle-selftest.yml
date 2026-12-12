@@ -1,20 +1,22 @@
 name: ig-subtitle-selftest
-# 不靠 Instagram 的端對端檢查：合成一段英文語音影片，跑完 辨識 → 翻譯 → 燒字幕。
+# 不靠 Instagram 的端對端檢查：合成一段英文語音影片，跑完 辨識 → 翻譯 → 燒字幕 → 推結果分支。
+# 結果固定推到 ig-subtitle-results/selftest（每次覆蓋），可以當作成品範例。
 # 順便把 Whisper 模型放進快取，之後正式執行不必重新下載。
 
 on:
   push:
     branches: [main]
-    paths: ["ig-subtitle/pipeline/**", "ig-subtitle/requirements.txt", ".github/workflows/ig-subtitle-selftest.yml"]
+    paths: ["ig-subtitle/pipeline/**", "ig-subtitle/publish.sh", "ig-subtitle/requirements.txt", ".github/workflows/ig-subtitle-selftest.yml"]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write # 推 ig-subtitle-results/selftest 分支
 
 env:
   WHISPER_MODEL: ${{ vars.WHISPER_MODEL || 'large-v3-turbo' }}
   TARGET_LANG: ko
   JOB_ID: selftest
+  RESULTS_PREFIX: ig-subtitle-results
 
 defaults:
   run:
@@ -53,20 +55,32 @@ jobs:
       - run: python -m pipeline transcribe
       - run: python -m pipeline translate
       - run: python -m pipeline render
+      - name: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash publish.sh
       - name: check result
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          python -m pipeline finish
           cat work/subtitles.original.srt work/subtitles.ko.srt
+          # 用前端同一個 API 把結果抓回來比對（分支剛推上去，API 可能要等幾秒才查得到）
+          fetch() {
+            for attempt in 1 2 3 4 5; do
+              gh api "repos/${GITHUB_REPOSITORY}/contents/$1?ref=${RESULTS_PREFIX}/${JOB_ID}" \
+                -H "Accept: application/vnd.github.raw+json" > "$2" && return 0
+              sleep 3
+            done
+            return 1
+          }
+          fetch meta.json fetched-meta.json
+          fetch output.mp4 fetched.mp4
+          cmp fetched.mp4 out/output.mp4
           python - <<'PY'
           import json, re
-          meta = json.load(open("out/meta.json", encoding="utf-8"))
+          meta = json.load(open("fetched-meta.json", encoding="utf-8"))
           assert meta["status"] == "ok", meta
           assert meta["source_language"] == "en", meta
           srt = open("out/subtitles.ko.srt", encoding="utf-8").read()
-          assert re.search(r"[가-힣]", srt), "譯文裡沒有韓文"
+          assert re.search(r"[\uac00-\ud7a3]", srt), "譯文裡沒有韓文"
           PY
-      - uses: actions/upload-artifact@v6
-        with:
-          name: selftest-output
-          path: ig-subtitle/out/
-          retention-days: 3

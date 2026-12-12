@@ -57,6 +57,7 @@ GitHub Actions（.github/workflows/ig-subtitle.yml）
 ig-subtitle/
   index.html app.js style.css config.js   前端
   pipeline/                               處理流程，每個步驟一個模組：python -m pipeline <步驟>
+  publish.sh                              把成品推成結果分支
   tests/                                  單元測試：python -m unittest discover -s tests
 .github/workflows/
   ig-subtitle.yml                         正式流程（由網頁觸發）

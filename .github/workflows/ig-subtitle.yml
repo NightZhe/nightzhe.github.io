@@ -106,15 +106,7 @@ jobs:
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          [[ "$JOB_ID" =~ ^[0-9]{14}-[a-z0-9]{8}$ ]] || exit 1
-          python -m pipeline finish
-          cd out
-          git init -q -b result
-          git add -A
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -q -m "result $JOB_ID"
-          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/${RESULTS_PREFIX}/${JOB_ID}"
+        run: bash publish.sh
 
       - name: cleanup old results
         if: always()
