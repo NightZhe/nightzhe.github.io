@@ -11,6 +11,8 @@ MAX_SECONDS = 6.5
 MIN_SECONDS = 1.0
 SAMPLE_RATE = 16000
 BREAK_CHARS = "。！？!?…，,、；;：:"
+SENTENCE_END = "。！？!?."
+LONG_PAUSE = 1.0
 
 # Whisper 對中文會隨機輸出簡體或繁體，用提示詞把它拉到繁體
 PROMPTS = {"zh": "以下是繁體中文的句子。"}
@@ -36,10 +38,34 @@ def split_cue(words: list[dict]) -> list[list[dict]]:
     return split_cue(words[:best]) + split_cue(words[best:])
 
 
+def sentences(segments: list[dict]) -> list[list[dict]]:
+    """把辨識出的詞重新分句。
+
+    Whisper 自己的分段常常斷在句子中間（"Today I want to" / "show you…"），逐句翻譯就會翻壞，
+    所以有標點時改以句尾標點和長停頓為界；整段都沒有標點時才沿用 Whisper 的分段。
+    """
+    per_segment = [
+        seg.get("words") or [{"start": seg["start"], "end": seg["end"], "text": seg["text"]}] for seg in segments
+    ]
+    words = [w for group in per_segment for w in group]
+    if not any(w["text"].strip()[-1:] in SENTENCE_END for w in words if w["text"].strip()):
+        return per_segment
+    out, current = [], []
+    for i, word in enumerate(words):
+        current.append(word)
+        last = word["text"].strip()[-1:]
+        pause = words[i + 1]["start"] - word["end"] if i + 1 < len(words) else 0
+        if (last and last in SENTENCE_END) or pause > LONG_PAUSE:
+            out.append(current)
+            current = []
+    if current:
+        out.append(current)
+    return out
+
+
 def build_cues(segments: list[dict]) -> list[dict]:
     cues = []
-    for seg in segments:
-        words = seg.get("words") or [{"start": seg["start"], "end": seg["end"], "text": seg["text"]}]
+    for words in sentences(segments):
         for group in split_cue(words):
             text = "".join(w["text"] for w in group).strip()
             if text:

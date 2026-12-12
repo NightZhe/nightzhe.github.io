@@ -67,8 +67,8 @@ jobs:
           # 用前端同一個 API 把結果抓回來比對（分支剛推上去，API 可能要等幾秒才查得到）
           fetch() {
             for attempt in 1 2 3 4 5; do
-              gh api "repos/${GITHUB_REPOSITORY}/contents/$1?ref=${RESULTS_PREFIX}/${JOB_ID}" \
-                -H "Accept: application/vnd.github.raw+json" > "$2" && return 0
+              curl -fsS -o "$2" -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github.raw+json" \
+                "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/contents/$1?ref=${RESULTS_PREFIX}/${JOB_ID}" && return 0
               sleep 3
             done
             return 1

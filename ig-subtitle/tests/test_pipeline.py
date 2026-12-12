@@ -34,6 +34,15 @@ class CueTest(unittest.TestCase):
         for c in cues:
             self.assertLessEqual(text_width(c["text"]), MAX_WIDTH)
 
+    def test_sentence_split_across_segments_is_rejoined(self):
+        def seg(start, text):
+            parts = text.split(" ")
+            words = [{"start": start + i * 0.3, "end": start + i * 0.3 + 0.25, "text": " " + w} for i, w in enumerate(parts)]
+            return {"start": start, "end": words[-1]["end"], "text": " " + text, "words": words}
+
+        cues = build_cues([seg(0, "Hello everyone. Today I want to"), seg(1.8, "show you my favorite coffee shop.")])
+        self.assertEqual([c["text"] for c in cues], ["Hello everyone.", "Today I want to show you my favorite coffee shop."])
+
     def test_short_cue_is_extended_without_overlap(self):
         cues = build_cues([
             {"start": 0.0, "end": 0.3, "text": "嗨", "words": []},
